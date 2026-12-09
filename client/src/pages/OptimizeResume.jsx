@@ -20,6 +20,8 @@ function OptimizeResume() {
   const [activeSectionTab, setActiveSectionTab] = useState('Summary')
   const [activePriorityFilter, setActivePriorityFilter] = useState('All')
   const [copiedIndex, setCopiedIndex] = useState(null)
+  const [draftReviewed, setDraftReviewed] = useState(false)
+  const [draftCopied, setDraftCopied] = useState(false)
 
   // Presets for rapid testing
   const JOB_PRESETS = [
@@ -142,6 +144,7 @@ Requirements:
       } else {
         const rawAnalysis = analysisData.analysis || analysisData
         payload = {
+          resumeId: analysisData.resumeId || '',
           jobTitle,
           jobDescription,
           analysis: rawAnalysis,
@@ -153,6 +156,7 @@ Requirements:
 
       if (response.success && response.optimization) {
         setResult(response.optimization)
+        setDraftReviewed(false)
       } else {
         throw new Error(response.error || 'Failed to complete job optimization.')
       }
@@ -279,13 +283,13 @@ Requirements:
                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182M21.014 4.356v4.992" />
                     </svg>
-                    Upload a different PDF resume
+                    Upload a different PDF or DOCX resume
                   </button>
                 </div>
               ) : (
                 <div className="space-y-4">
                   <p className="text-sm text-gray-400">
-                    No active resume detected. Upload your PDF resume below to enable job matching analysis:
+                    No active resume detected. Upload your PDF or DOCX resume below to enable job matching analysis:
                   </p>
                   <UploadBox onUploadComplete={handleDirectFileUpload} />
                   {uploadingResume && (
@@ -513,13 +517,18 @@ Requirements:
                     </p>
 
                     {/* Score Improvement Estimate Banner */}
-                    <div className="mt-4 inline-flex items-center gap-3 px-4 py-2 rounded-xl bg-white/[0.04] border border-white/10">
-                      <span className="text-xs text-gray-400">Current Match: <strong className="text-white">{result.matchScore}%</strong></span>
+                    <div className="mt-4 inline-flex flex-wrap items-center gap-3 px-4 py-2 rounded-xl bg-white/[0.04] border border-white/10">
+                      <span className="text-xs text-gray-400">
+                        Original ATS: <strong className="text-white">{result.originalAtsScore ?? result.matchScore}%</strong>
+                      </span>
+                      <span className="text-xs text-gray-400">
+                        Job Match: <strong className="text-white">{result.matchScore}%</strong>
+                      </span>
                       <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                         <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
                       </svg>
                       <span className="text-xs text-emerald-400 font-semibold">
-                        Estimated Match After Suggested Changes: <strong className="text-emerald-300 text-sm">{result.potentialMatchScore}%</strong>
+                        Estimated Optimized ATS: <strong className="text-emerald-300 text-sm">{result.estimatedOptimizedAtsScore ?? result.potentialMatchScore}%</strong>
                       </span>
                     </div>
                   </div>
@@ -842,6 +851,100 @@ Requirements:
                     </div>
                   </div>
                 ))}
+            </div>
+
+            {/* 6. Before/After Summary, Irrelevant Content & Optimized Draft (Requires User Review) */}
+            <div className="glass rounded-2xl p-6 sm:p-8 space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
+                  <p className="font-bold text-emerald-300 uppercase tracking-wider mb-2">Keywords Aligned</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(result.keywordsAdded || []).map((kw, i) => (
+                      <span key={i} className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">{kw}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
+                  <p className="font-bold text-primary-300 uppercase tracking-wider mb-2">Sections Modified</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(result.sectionsModified || []).map((sec, i) => (
+                      <span key={i} className="px-2 py-0.5 rounded bg-primary-500/15 text-primary-300">{sec}</span>
+                    ))}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10">
+                  <p className="font-bold text-amber-300 uppercase tracking-wider mb-2">Lower-Alignment Content</p>
+                  {(result.irrelevantContent || []).length > 0 ? (
+                    <ul className="space-y-1 text-gray-300">
+                      {result.irrelevantContent.map((item, i) => (
+                        <li key={i}>• {item}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-gray-400">No major off-target items detected.</p>
+                  )}
+                </div>
+              </div>
+
+              {result.optimizedResumeDraft && (
+                <div className="p-5 rounded-xl bg-black/35 border border-primary-500/25 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h4 className="text-base font-bold text-white">Optimized Resume Draft</h4>
+                      <p className="text-xs text-gray-400">
+                        Generated strictly from your verified facts. Review carefully before copying or downloading.
+                      </p>
+                    </div>
+                  </div>
+
+                  <pre className="p-4 rounded-xl bg-black/50 border border-white/10 text-xs text-gray-200 whitespace-pre-wrap font-mono leading-relaxed max-h-72 overflow-y-auto">
+                    {result.optimizedResumeDraft}
+                  </pre>
+
+                  <label className="flex items-start gap-2.5 text-xs text-amber-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draftReviewed}
+                      onChange={(e) => setDraftReviewed(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 rounded border-white/30 bg-surface-300 text-primary-500"
+                    />
+                    <span>
+                      I have reviewed this optimized draft and verified that all skills, dates, projects, and claims accurately reflect my real experience.
+                    </span>
+                  </label>
+
+                  <div className="flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      disabled={!draftReviewed}
+                      onClick={() => {
+                        navigator.clipboard.writeText(result.optimizedResumeDraft)
+                        setDraftCopied(true)
+                        setTimeout(() => setDraftCopied(false), 2000)
+                      }}
+                      className="btn-primary py-2 px-4 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {draftCopied ? '✓ Draft Copied' : 'Copy Optimized Draft'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!draftReviewed}
+                      onClick={() => {
+                        const blob = new Blob([result.optimizedResumeDraft], { type: 'text/plain;charset=utf-8' })
+                        const url = URL.createObjectURL(blob)
+                        const a = document.createElement('a')
+                        a.href = url
+                        a.download = `optimized-resume-${(result.jobTitle || 'role').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.txt`
+                        a.click()
+                        URL.revokeObjectURL(url)
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      Download Draft (.txt)
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Back to top or Dashboard action */}

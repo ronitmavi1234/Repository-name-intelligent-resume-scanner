@@ -5,6 +5,8 @@ import Dashboard from './pages/Dashboard';
 import Rankings from './pages/Rankings';
 import AdminDashboard from './pages/AdminDashboard';
 import OptimizeResume from './pages/OptimizeResume';
+import HeatmapPage from './pages/HeatmapPage';
+import RoadmapPage from './pages/RoadmapPage';
 
 function App() {
   return (
@@ -13,6 +15,8 @@ function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/dashboard" element={<Dashboard />} />
+        <Route path="/heatmap" element={<HeatmapPage />} />
+        <Route path="/roadmap" element={<RoadmapPage />} />
         <Route path="/optimize" element={<OptimizeResume />} />
         <Route path="/rankings" element={<Rankings />} />
         <Route path="/admin" element={<AdminDashboard />} />

@@ -34,7 +34,12 @@ app.get('/', (_req, res) => {
     message: 'Resume Analyzer API is running 🚀',
     endpoints: {
       uploadResume: 'POST /api/upload-resume',
+      optimizeResume: 'POST /api/optimize-resume',
+      heatmap: 'POST /api/heatmap',
+      roadmapGenerate: 'POST /api/roadmap/generate',
+      roadmapProgress: 'PATCH /api/roadmap/:roadmapId/progress',
       searchJobs: 'GET  /api/jobs?skills=skill1,skill2',
+      rankings: 'GET  /api/rankings',
     },
   });
 });
@@ -54,7 +59,10 @@ app.use((err, _req, res, _next) => {
     });
   }
 
-  if (err.message === 'Only PDF files are allowed!') {
+  if (
+    err.message === 'Only PDF files are allowed!' ||
+    err.message === 'Only PDF and DOCX files are allowed!'
+  ) {
     return res.status(400).json({
       success: false,
       error: err.message,

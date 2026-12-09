@@ -2,12 +2,16 @@
 // controllers/resumeController.js — Request handlers
 // ============================================================
 import fs from 'fs/promises';
-import { parsePDF } from '../utils/pdfParser.js';
+import path from 'path';
+import { parseResumeFile } from '../utils/pdfParser.js';
 import { analyzeResume } from '../utils/openaiService.js';
-import { searchJobs } from '../utils/jobService.js';
+import { searchLiveJobs } from '../utils/jobSearchService.js';
 import { classifyResume } from '../utils/nlpClassifier.js';
-import { predictFutureJobs } from '../utils/openaiService.js';
 import { addCandidate, getRankings } from '../utils/candidateStore.js';
+import { analyzeResumeHeatmap } from '../utils/heatmapService.js';
+import { saveResumeRecord } from '../utils/resumeStore.js';
+import { generateRecommendedSkills } from '../utils/skillRecommendationService.js';
+import { discoverEmergingRoles } from '../utils/careerTrendService.js';
 
 /**
  * POST /api/upload-resume
@@ -26,28 +30,29 @@ export const uploadAndAnalyze = async (req, res, next) => {
     if (!req.file) {
       return res.status(400).json({
         success: false,
-        error: 'No file uploaded. Please upload a PDF resume.',
+        error: 'No file uploaded. Please upload a PDF or DOCX resume.',
       });
     }
 
     const filePath = req.file.path;
+    const ext = path.extname(req.file.originalname || '').toLowerCase().replace('.', '') || 'pdf';
     console.log(`📄 Received file: ${req.file.originalname} (${(req.file.size / 1024).toFixed(1)} KB)`);
 
-    // --- 2. Extract text from the PDF ---
-    const resumeText = await parsePDF(filePath);
+    // --- 2. Extract text from the PDF or DOCX ---
+    const resumeText = await parseResumeFile(filePath, req.file.originalname);
 
     if (!resumeText || resumeText.trim().length === 0) {
       // Clean up the file before returning
       await safeDelete(filePath);
       return res.status(400).json({
         success: false,
-        error: 'Could not extract text from the PDF. The file may be image-based or empty.',
+        error: 'Could not extract text from the uploaded file. The document may be image-based or empty.',
       });
     }
 
-    console.log(`📝 Extracted ${resumeText.length} characters from PDF`);
+    console.log(`📝 Extracted ${resumeText.length} characters from ${ext.toUpperCase()}`);
 
-    // --- 3. Analyze resume with OpenAI ---
+    // --- 3. Analyze resume with OpenAI / heuristic engine ---
     const analysis = await analyzeResume(resumeText);
     console.log(`🤖 Analysis complete — ATS Score: ${analysis.atsScore}`);
 
@@ -55,15 +60,46 @@ export const uploadAndAnalyze = async (req, res, next) => {
     const classification = classifyResume(resumeText);
     console.log(`🏷️  Classification: ${classification.primaryCategory} (${classification.confidence}%)`);
 
-    // --- 3c. Future Jobs Prediction ---
-    const futureJobs = await predictFutureJobs(analysis.skills, analysis.recommendedRoles);
-    console.log(`🚀 Predicted ${futureJobs.length} future job(s)`);
+    // --- 3c. Resume Heatmap Section Analysis ---
+    const heatmap = await analyzeResumeHeatmap({ resumeText, analysis });
+    console.log(`🔥 Heatmap complete — Overall Quality: ${heatmap.overallScore}/100 (${heatmap.missingCount} missing sections)`);
 
-    // --- 4. Search for matching jobs ---
-    // Pick up to the first 3 skills from the analysis to use as search terms
-    const topSkills = (analysis.skills || []).slice(0, 3);
-    const jobs = await searchJobs(topSkills);
-    console.log(`💼 Found ${jobs.length} matching job(s)`);
+    // --- 3d. Persist extracted profile early so downstream services share resumeId ---
+    const savedRecord = await saveResumeRecord({
+      resumeText,
+      analysis,
+      classification,
+      heatmap,
+      fileType: ext,
+    });
+
+    // --- 3e. Dynamic Skill Recommendations & Emerging Career Discovery ---
+    const [skillRecommendations, emergingCareerIntel, liveJobResults] = await Promise.all([
+      generateRecommendedSkills({
+        resumeId: savedRecord.resumeId,
+        resumeText,
+        analysis,
+        targetRole: analysis.recommendedRoles?.[0] || '',
+      }),
+      discoverEmergingRoles({
+        resumeId: savedRecord.resumeId,
+        resumeText,
+        analysis,
+        targetRole: analysis.recommendedRoles?.[0] || '',
+      }),
+      searchLiveJobs({
+        skills: (analysis.skills || []).slice(0, 3),
+        query: analysis.recommendedRoles?.[0] || (analysis.skills || []).slice(0, 3).join(' '),
+        limit: 9,
+        resumeContext: { resumeText, analysis, heatmap },
+        matchToResume: true,
+        sortBy: 'compatibility',
+      }),
+    ]);
+
+    const futureJobs = emergingCareerIntel.emergingRoles || [];
+    const jobs = liveJobResults.jobs || [];
+    console.log(`🚀 Discovered ${futureJobs.length} emerging role(s) & ${jobs.length} matched live job(s)`);
 
     // --- 5b. Store candidate for ranking ---
     addCandidate(analysis, classification);
@@ -74,10 +110,16 @@ export const uploadAndAnalyze = async (req, res, next) => {
     // --- 6. Return combined response ---
     return res.status(200).json({
       success: true,
+      resumeId: savedRecord.resumeId,
       analysis,
       classification,
+      heatmap,
+      skillRecommendations,
+      emergingCareerIntel,
       futureJobs,
       jobs,
+      marketTrends: liveJobResults.marketTrends,
+      providerConfig: liveJobResults.providerConfig,
     });
   } catch (error) {
     console.error('❌ uploadAndAnalyze error:', error.message);

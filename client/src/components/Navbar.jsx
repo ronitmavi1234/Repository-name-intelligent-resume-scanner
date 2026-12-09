@@ -65,7 +65,7 @@ function Navbar() {
             </Link>
             <Link
               to="/dashboard"
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
                 isActive('/dashboard')
                   ? 'text-white bg-white/10'
                   : 'text-gray-400 hover:text-white hover:bg-white/5'
@@ -74,8 +74,28 @@ function Navbar() {
               Dashboard
             </Link>
             <Link
+              to="/heatmap"
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                isActive('/heatmap')
+                  ? 'text-white bg-white/10'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              Heatmap
+            </Link>
+            <Link
+              to="/roadmap"
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+                isActive('/roadmap')
+                  ? 'text-white bg-white/10'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5'
+              }`}
+            >
+              Career Roadmap
+            </Link>
+            <Link
               to="/optimize"
-              className={`px-4 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
+              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-all duration-300 ${
                 isActive('/optimize')
                   ? 'text-white bg-white/10'
                   : 'text-gray-400 hover:text-white hover:bg-white/5'
@@ -145,6 +165,28 @@ function Navbar() {
                 }`}
               >
                 Dashboard
+              </Link>
+              <Link
+                to="/heatmap"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-4 py-3 rounded-lg text-sm font-medium transition-all duration-300 ${
+                  isActive('/heatmap')
+                    ? 'text-white bg-white/10'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                Heatmap
+              </Link>
+              <Link
+                to="/roadmap"
+                onClick={() => setMobileMenuOpen(false)}
+                className={`px-4 py-3 rounded-lg text-sm font-medium transition-all duration-300 ${
+                  isActive('/roadmap')
+                    ? 'text-white bg-white/10'
+                    : 'text-gray-400 hover:text-white hover:bg-white/5'
+                }`}
+              >
+                Career Roadmap
               </Link>
               <Link
                 to="/optimize"

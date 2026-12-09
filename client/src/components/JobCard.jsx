@@ -1,8 +1,55 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { saveJobApi, upsertApplicationApi } from '../services/api'
 
-function JobCard({ job }) {
+function getCompatibilityStyle(score) {
+  if (score >= 90) return { badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35', label: 'Excellent Match' }
+  if (score >= 75) return { badge: 'bg-green-500/15 text-green-300 border-green-500/30', label: 'Strong Match' }
+  if (score >= 60) return { badge: 'bg-amber-500/20 text-amber-300 border-amber-500/35', label: 'Moderate Match' }
+  return { badge: 'bg-red-500/15 text-red-300 border-red-500/30', label: 'Low Match' }
+}
+
+function formatDateLabel(iso) {
+  if (!iso) return 'Recent'
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return 'Recent'
+  const days = Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24))
+  if (days <= 0) return 'Today'
+  if (days === 1) return '1d ago'
+  if (days < 30) return `${days}d ago`
+  return date.toLocaleDateString()
+}
+
+function JobCard({ job, resumeId = null, isInitiallySaved = false, onSavedChange }) {
   const navigate = useNavigate()
-  const { title, company, salary, location, url, applyLinks, description } = job || {}
+  const [saved, setSaved] = useState(isInitiallySaved)
+  const [saving, setSaving] = useState(false)
+  const [tracked, setTracked] = useState(false)
+  const [showDetails, setShowDetails] = useState(false)
+
+  const {
+    title,
+    company,
+    companyLogo,
+    salary,
+    salaryDisclosed,
+    location,
+    workMode,
+    employmentType,
+    experienceLevel,
+    datePosted,
+    source,
+    applyUrl,
+    url,
+    description,
+    requiredSkills = [],
+    portalSearchLinks,
+    applyLinks,
+    match,
+  } = job || {}
+
+  const linksList = portalSearchLinks || applyLinks || []
+  const finalApplyUrl = applyUrl || url || ''
 
   const handleOptimizeClick = () => {
     navigate('/optimize', {
@@ -11,44 +58,67 @@ function JobCard({ job }) {
           title,
           company,
           location,
-          description: description || `Position: ${title}\nCompany: ${company || ''}\nLocation: ${location || ''}`
-        }
-      }
+          skills: requiredSkills,
+          description:
+            description ||
+            `Position: ${title}\nCompany: ${company || ''}\nLocation: ${location || ''}\nRequired Skills: ${requiredSkills.join(', ')}`,
+        },
+      },
     })
   }
 
-  const formatSalary = (sal) => {
-    if (!sal) return null
-    if (typeof sal === 'string') return sal
-    if (typeof sal === 'number') {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-        maximumFractionDigits: 0,
-      }).format(sal)
+  const handleSaveJob = async () => {
+    setSaving(true)
+    try {
+      const res = await saveJobApi(job, resumeId)
+      if (res?.success) {
+        setSaved(true)
+        if (onSavedChange) onSavedChange(res.savedJobs)
+      }
+    } catch (err) {
+      console.error('Failed to save job:', err)
+    } finally {
+      setSaving(false)
     }
-    return sal
   }
 
-  // Platform icon components
+  const handleTrackApplied = async () => {
+    try {
+      await upsertApplicationApi({
+        resumeId,
+        jobId: job.id,
+        role: title,
+        company,
+        location,
+        salary,
+        source,
+        applyUrl: finalApplyUrl,
+        status: 'Applied',
+      })
+      setTracked(true)
+    } catch (err) {
+      console.error('Failed to track application:', err)
+    }
+  }
+
   const PlatformIcon = ({ icon }) => {
     if (icon === 'linkedin') {
       return (
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
           <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
         </svg>
       )
     }
     if (icon === 'indeed') {
       return (
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
           <path d="M11.566 21.552v-8.088c0-.263.01-.536.042-.798.094-.828.48-1.497 1.202-1.878.378-.2.787-.294 1.214-.294.798 0 1.37.378 1.714.935.2.326.294.693.294 1.08v9.043h3.27v-9.454c0-.756-.116-1.476-.41-2.148-.577-1.318-1.623-2.053-3.018-2.274-.462-.074-.93-.063-1.392.02-.977.178-1.75.72-2.38 1.465-.042.052-.084.094-.147.168V8.45H8.685v13.102h2.88zM6.85 4.893c0 1.06-.862 1.922-1.923 1.922S3.005 5.953 3.005 4.893s.862-1.923 1.922-1.923 1.923.862 1.923 1.923z" />
         </svg>
       )
     }
     if (icon === 'google') {
       return (
-        <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+        <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
           <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
           <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
           <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
@@ -56,116 +126,294 @@ function JobCard({ job }) {
         </svg>
       )
     }
-    // Default external link icon
-    return (
-      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-      </svg>
-    )
+    return null
   }
 
-  // Platform-specific button colors
-  const platformColors = {
-    linkedin: 'from-[#0077B5]/80 to-[#0077B5]/60 hover:from-[#0077B5] hover:to-[#005885] hover:shadow-[#0077B5]/20',
-    indeed: 'from-[#2164f3]/80 to-[#003A9B]/60 hover:from-[#2164f3] hover:to-[#003A9B] hover:shadow-[#2164f3]/20',
-    google: 'from-[#4285F4]/80 to-[#34A853]/60 hover:from-[#4285F4] hover:to-[#34A853] hover:shadow-[#4285F4]/20',
-  }
+  const compatStyle = match ? getCompatibilityStyle(match.compatibilityScore) : null
+  const topMatching = match?.topMatchingSkills || requiredSkills.slice(0, 3)
+  const missingSkills = match?.missingRequiredSkills || []
 
   return (
-    <div className="glass rounded-2xl p-6 group hover:-translate-y-1 hover:shadow-xl hover:shadow-primary-500/10 transition-all duration-500 relative overflow-hidden flex flex-col justify-between">
-      {/* Animated border on hover */}
-      <div className="absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none">
-        <div className="absolute inset-0 rounded-2xl border border-primary-500/30" />
-      </div>
+    <>
+      <div className="glass rounded-2xl p-5 sm:p-6 group hover:-translate-y-1 hover:shadow-xl hover:shadow-primary-500/10 transition-all duration-300 relative overflow-hidden flex flex-col justify-between">
+        <div className="space-y-3">
+          {/* Top Badges: Source, Date, Compatibility */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              {source && (
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-primary-500/15 text-primary-300 border border-primary-500/25">
+                  {source}
+                </span>
+              )}
+              <span className="text-[11px] text-gray-400">{formatDateLabel(datePosted)}</span>
+            </div>
 
-      {/* Subtle gradient overlay on hover */}
-      <div className="absolute inset-0 bg-gradient-to-br from-primary-500/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none rounded-2xl" />
-
-      <div className="relative">
-        {/* Job Title */}
-        <h4 className="text-lg font-semibold gradient-text mb-2 line-clamp-2 group-hover:from-primary-300 group-hover:to-blue-300">
-          {title || 'Untitled Position'}
-        </h4>
-
-        {/* Company */}
-        {company && (
-          <div className="flex items-center gap-2 text-gray-300 mb-3">
-            <svg className="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21" />
-            </svg>
-            <span className="text-sm truncate">{company}</span>
+            {match && compatStyle && (
+              <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${compatStyle.badge}`}>
+                {match.compatibilityScore}% • {compatStyle.label}
+              </span>
+            )}
           </div>
-        )}
 
-        {/* Location */}
-        {location && (
-          <div className="flex items-center gap-2 text-gray-400 mb-3">
-            <svg className="w-4 h-4 text-gray-500 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 0115 0z" />
-            </svg>
-            <span className="text-sm truncate">{location}</span>
+          {/* Title + Company + Logo */}
+          <div className="flex items-start gap-3">
+            {companyLogo ? (
+              <img
+                src={companyLogo}
+                alt={company}
+                className="w-10 h-10 rounded-xl object-contain bg-white/90 p-1 flex-shrink-0"
+                onError={(e) => { e.currentTarget.style.display = 'none' }}
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-sm font-bold text-primary-300 flex-shrink-0">
+                {(company || 'J').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <h4 className="text-base font-bold text-white line-clamp-2 group-hover:text-primary-200 transition-colors">
+                {title || 'Untitled Position'}
+              </h4>
+              <p className="text-xs text-gray-300 truncate">{company || 'Company not disclosed'}</p>
+            </div>
           </div>
-        )}
 
-        {/* Salary */}
-        {salary && (
-          <div className="flex items-center gap-2 text-emerald-400 mb-4">
-            <svg className="w-4 h-4 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span className="text-sm font-medium">{formatSalary(salary)}</span>
+          {/* Location, Work Mode, Type, Experience */}
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            <span className="px-2 py-0.5 rounded-md bg-white/5 text-gray-300 border border-white/10 truncate max-w-[180px]">
+              📍 {location || 'Location not specified'}
+            </span>
+            {workMode && (
+              <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/20">
+                {workMode}
+              </span>
+            )}
+            {employmentType && (
+              <span className="px-2 py-0.5 rounded-md bg-purple-500/10 text-purple-300 border border-purple-500/20">
+                {employmentType}
+              </span>
+            )}
+            {experienceLevel && (
+              <span className="px-2 py-0.5 rounded-md bg-white/5 text-gray-400 border border-white/10">
+                {experienceLevel}
+              </span>
+            )}
           </div>
-        )}
-      </div>
 
-      {/* Actions Section: Optimize Resume + Apply Links */}
-      <div className="relative mt-4 pt-4 border-t border-white/5 space-y-2">
-        <button
-          onClick={handleOptimizeClick}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/30 hover:border-primary-500/50 transition-all duration-300"
-        >
-          <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" d="M15.59 14.37a6 6 0 01-5.84 7.38v-4.8m5.84-2.58a14.98 14.98 0 006.16-12.12A14.98 14.98 0 009.631 8.41m5.96 5.96a14.926 14.926 0 01-5.841 2.58m-.119-8.54a6 6 0 00-7.381 5.84h4.8m2.581-5.84a14.927 14.927 0 00-2.58 5.84m2.699 2.7c-.103.021-.207.041-.311.06a15.09 15.09 0 01-2.448-2.448 14.9 14.9 0 01.06-.312m-2.24 2.24a6 6 0 00-2.12 4.13m0 0H2.25m4.13 0a6 6 0 004.13-2.12" />
-          </svg>
-          Optimize Resume for this Job
-        </button>
+          {/* Salary (explicitly indicate when not disclosed) */}
+          <div className={`text-xs font-medium ${salaryDisclosed ? 'text-emerald-400' : 'text-gray-500'}`}>
+            💰 {salary || 'Salary not disclosed'}
+          </div>
 
-        {/* Apply Links — Multiple Platforms */}
-        {applyLinks && applyLinks.length > 0 ? (
-          <div className="flex flex-col gap-2 pt-1">
-            {applyLinks.map((link, index) => (
+          {/* Matching & Missing Skills */}
+          {topMatching.length > 0 && (
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">
+                {match ? 'Matching Resume Skills' : 'Key Required Skills'}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                {topMatching.slice(0, 3).map((sk, i) => (
+                  <span key={i} className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 text-[11px]">
+                    ✓ {sk}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {missingSkills.length > 0 && (
+            <div>
+              <p className="text-[10px] uppercase tracking-wider text-gray-500 mb-1">Missing Required Skills</p>
+              <div className="flex flex-wrap gap-1">
+                {missingSkills.slice(0, 3).map((sk, i) => (
+                  <span key={i} className="px-2 py-0.5 rounded bg-red-500/10 border border-red-500/25 text-red-300 text-[11px]">
+                    {sk}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Actions */}
+        <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            {finalApplyUrl ? (
               <a
-                key={index}
-                href={link.url}
+                href={finalApplyUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`inline-flex items-center gap-2 w-full justify-center px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r ${platformColors[link.icon] || 'from-primary-500/80 to-blue-600/80 hover:from-primary-500 hover:to-blue-600 hover:shadow-primary-500/20'} transition-all duration-300 hover:shadow-lg group/btn`}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-primary-500 to-blue-600 hover:from-primary-400 hover:to-blue-500 transition-all"
               >
-                <PlatformIcon icon={link.icon} />
-                {link.platform}
-                <svg className="w-3.5 h-3.5 ml-auto transition-transform duration-300 group-hover/btn:translate-x-0.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-                </svg>
+                Apply Now ↗
               </a>
-            ))}
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowDetails(true)}
+                className="px-3 py-2 rounded-xl text-xs font-bold text-gray-300 bg-white/5 border border-white/10"
+              >
+                View Details
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleOptimizeClick}
+              className="px-3 py-2 rounded-xl text-xs font-bold text-primary-300 bg-primary-500/10 hover:bg-primary-500/20 border border-primary-500/30 transition-all"
+            >
+              Optimize Resume
+            </button>
           </div>
-        ) : url ? (
-          /* Fallback: single Apply Now button */
-          <a
-            href={url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 w-full justify-center px-4 py-2.5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-primary-500/80 to-blue-600/80 hover:from-primary-500 hover:to-blue-600 transition-all duration-300 hover:shadow-lg hover:shadow-primary-500/20 group/btn"
-          >
-            Apply Now
-            <svg className="w-4 h-4 transition-transform duration-300 group-hover/btn:translate-x-0.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25" />
-            </svg>
-          </a>
-        ) : null}
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleSaveJob}
+              disabled={saving || saved}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all ${
+                saved
+                  ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                  : 'bg-white/5 hover:bg-white/10 border-white/10 text-gray-300'
+              }`}
+            >
+              {saved ? '✓ Saved' : saving ? 'Saving...' : 'Save Job'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDetails(true)}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 transition-all"
+            >
+              View Details
+            </button>
+          </div>
+
+          {/* Functional Portal Search Links (LinkedIn, Indeed, Google Jobs) */}
+          {linksList.length > 0 && (
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              {linksList.map((link, idx) => (
+                <a
+                  key={idx}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Search ${title} on ${link.platform}`}
+                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[10px] font-medium text-gray-300 hover:text-white transition-all"
+                >
+                  <PlatformIcon icon={link.icon} />
+                  <span className="truncate">{link.platform}</span>
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Full Job Details & Compatibility Modal */}
+      {showDetails && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+          <div className="glass-strong rounded-2xl max-w-2xl w-full max-h-[88vh] overflow-y-auto p-6 sm:p-8 border border-white/15 space-y-5">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xs px-2 py-0.5 rounded bg-primary-500/20 text-primary-300 font-semibold">
+                    {source || 'Job Listing'}
+                  </span>
+                  {match && compatStyle && (
+                    <span className={`text-xs px-2.5 py-0.5 rounded-full border font-semibold ${compatStyle.badge}`}>
+                      {match.compatibilityScore}% • {compatStyle.label}
+                    </span>
+                  )}
+                </div>
+                <h3 className="text-2xl font-bold text-white">{title}</h3>
+                <p className="text-sm text-gray-300 mt-0.5">
+                  {company} • {location} • {salary}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDetails(false)}
+                className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Compatibility Breakdown */}
+            {match && (
+              <div className="p-4 rounded-xl bg-white/[0.03] border border-white/10 space-y-3 text-xs">
+                <p className="font-bold text-white">Resume Compatibility Explanation</p>
+                <p className="text-gray-300">{match.matchExplanation}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                  <div>
+                    <p className="font-semibold text-emerald-300 mb-1">Found in Resume</p>
+                    <p className="text-gray-300">{match.resumeMatchedSkills?.join(', ') || 'None'}</p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-cyan-300 mb-1">AI-Inferred Alignment</p>
+                    <p className="text-gray-300">
+                      {match.aiInferredSkills?.map((a) => `${a.skill} (from ${a.inferredFrom})`).join(', ') || 'None'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-semibold text-red-300 mb-1">Missing Skills</p>
+                    <p className="text-gray-300">{match.missingRequiredSkills?.join(', ') || 'None'}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Full Job Description */}
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">
+                Full Job Description
+              </h4>
+              <div className="p-4 rounded-xl bg-black/30 border border-white/10 text-xs text-gray-300 whitespace-pre-line leading-relaxed max-h-72 overflow-y-auto">
+                {description || 'No detailed description provided by the source feed.'}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/10">
+              <div className="flex flex-wrap gap-2">
+                {finalApplyUrl && (
+                  <a
+                    href={finalApplyUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-primary py-2 px-4 text-xs"
+                  >
+                    Apply Now ↗
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleTrackApplied}
+                  disabled={tracked}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-200 text-xs font-semibold"
+                >
+                  {tracked ? '✓ Added to Tracker' : '+ Track as Applied'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOptimizeClick}
+                  className="px-3.5 py-2 rounded-xl bg-primary-500/20 hover:bg-primary-500/30 border border-primary-500/30 text-primary-200 text-xs font-semibold"
+                >
+                  Optimize Resume for Job
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDetails(false)}
+                className="px-3 py-2 rounded-xl bg-white/5 text-gray-300 text-xs"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

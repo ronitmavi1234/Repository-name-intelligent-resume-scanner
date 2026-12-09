@@ -11,8 +11,14 @@ function UploadBox({ onUploadComplete }) {
   const validateFile = (file) => {
     if (!file) return 'No file selected.'
 
-    if (file.type !== 'application/pdf') {
-      return 'Only PDF files are accepted. Please upload a .pdf file.'
+    const fileName = (file.name || '').toLowerCase()
+    const isPdf = file.type === 'application/pdf' || fileName.endsWith('.pdf')
+    const isDocx =
+      file.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+      fileName.endsWith('.docx')
+
+    if (!isPdf && !isDocx) {
+      return 'Only PDF and DOCX files are accepted. Please upload a .pdf or .docx file.'
     }
 
     if (file.size > MAX_FILE_SIZE) {
@@ -147,14 +153,14 @@ function UploadBox({ onUploadComplete }) {
                 {isDragging ? 'Drop your resume here' : 'Upload your resume'}
               </h3>
               <p className="text-gray-400 mb-4 text-sm max-w-sm">
-                Drag and drop your PDF resume here, or click to browse from your computer
+                Drag and drop your PDF or DOCX resume here, or click to browse from your computer
               </p>
               <div className="flex items-center gap-3 text-xs text-gray-500">
                 <span className="flex items-center gap-1">
                   <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
                   </svg>
-                  PDF only
+                  PDF or DOCX
                 </span>
                 <span className="w-1 h-1 rounded-full bg-gray-600" />
                 <span>Max 5MB</span>
@@ -219,7 +225,7 @@ function UploadBox({ onUploadComplete }) {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".pdf,application/pdf"
+          accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
           onChange={handleFileSelect}
           className="hidden"
         />

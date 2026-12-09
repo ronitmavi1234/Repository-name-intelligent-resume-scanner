@@ -129,7 +129,11 @@ Return a JSON object with this EXACT schema:
       "current": "Current projects text",
       "suggested": "Enhanced project descriptions emphasizing key technologies"
     }
-  ]
+  ],
+  "irrelevantContent": ["Any resume bullet/skill weakly aligned with target role"],
+  "recommendedSummary": "Factual tailored summary",
+  "recommendedProjectDescriptions": ["Factual project description tailored to role"],
+  "optimizedResumeDraft": "Full structured plain-text resume draft assembled strictly from candidate's actual facts"
 }`
           }
         ]
@@ -148,7 +152,21 @@ Return a JSON object with this EXACT schema:
         });
       }
 
-      return parsed;
+      const originalAtsScore = Number(analysis?.atsScore) || parsed.matchScore || 70;
+      const estimatedOptimizedAtsScore = parsed.potentialMatchScore || Math.min(97, originalAtsScore + 12);
+
+      return {
+        ...parsed,
+        originalAtsScore,
+        estimatedOptimizedAtsScore,
+        keywordsAdded: parsed.keywordAnalysis?.foundKeywords || [],
+        skillsImproved: parsed.skillMatching?.strongMatch || [],
+        sectionsModified: (parsed.sectionSuggestions || []).map((s) => s.section),
+        irrelevantContent: parsed.irrelevantContent || [],
+        recommendedSummary: parsed.recommendedSummary || parsed.sectionSuggestions?.[0]?.suggested || '',
+        recommendedProjectDescriptions: parsed.recommendedProjectDescriptions || [parsed.sectionSuggestions?.[3]?.suggested].filter(Boolean),
+        optimizedResumeDraft: parsed.optimizedResumeDraft || buildFactualDraft({ analysis, sectionSuggestions: parsed.sectionSuggestions, jobTitle }),
+      };
     } catch (err) {
       console.error('❌ OpenAI optimize error:', err.message);
       console.warn('⚠️  Falling back to heuristic optimization engine');
@@ -157,6 +175,37 @@ Return a JSON object with this EXACT schema:
 
   // Fallback to Heuristic NLP Optimization Engine
   return generateHeuristicOptimization({ resumeText, analysis, jobTitle, jobDescription });
+}
+
+function buildFactualDraft({ analysis = {}, sectionSuggestions = [], jobTitle = '' }) {
+  const name = analysis?.name || 'Candidate Name';
+  const summary = sectionSuggestions.find((s) => s.section === 'Summary')?.suggested || analysis?.resumeSummary || '';
+  const skills = sectionSuggestions.find((s) => s.section === 'Skills')?.suggested || (analysis?.skills || []).join(', ');
+  const exp = sectionSuggestions.find((s) => s.section === 'Experience')?.suggested || analysis?.experience || '';
+  const proj = sectionSuggestions.find((s) => s.section === 'Projects')?.suggested || '';
+  const edu = Array.isArray(analysis?.education) ? analysis.education.join('\n') : '';
+
+  return [
+    `${name}`,
+    `Target Role Alignment: ${jobTitle || 'Target Position'}`,
+    '',
+    'PROFESSIONAL SUMMARY',
+    summary,
+    '',
+    'TECHNICAL SKILLS',
+    skills,
+    '',
+    'EXPERIENCE',
+    exp,
+    '',
+    'PROJECTS',
+    proj,
+    '',
+    'EDUCATION',
+    edu || 'Include verified degree & graduation details from your original resume.',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
 }
 
 /**
@@ -316,9 +365,34 @@ function generateHeuristicOptimization({ resumeText = '', analysis = {}, jobTitl
   const projectsCurrent = 'Built full-stack project with user interface, API integration, and database management.';
   const projectsSuggested = `Architected responsive full-stack application leveraging ${strongMatch.slice(0, 2).join(' & ') || 'modern tech stack'}, ensuring seamless API communication and optimal user experience.`;
 
+  const sectionSuggestions = [
+    { section: 'Summary', current: summaryCurrent, suggested: summarySuggested },
+    { section: 'Skills', current: skillsCurrent, suggested: skillsSuggested },
+    { section: 'Experience', current: experienceCurrent, suggested: experienceSuggested },
+    { section: 'Projects', current: projectsCurrent, suggested: projectsSuggested },
+  ];
+
+  // Identify candidate skills/content less aligned with target job description
+  const targetSkillSet = new Set(targetJobSkillsArray.map((s) => s.toLowerCase()));
+  const irrelevantContent = (analysis.skills || [])
+    .filter((sk) => !targetSkillSet.has(sk.toLowerCase()))
+    .slice(0, 4)
+    .map((sk) => `"${sk}" is not explicitly requested in this ${jobTitle || 'target'} posting — de-emphasize or keep concise.`);
+
+  const originalAtsScore = Number(analysis.atsScore) || matchScore;
+  const estimatedOptimizedAtsScore = Math.max(potentialMatchScore, Math.min(98, originalAtsScore + Math.round((100 - originalAtsScore) * 0.45)));
+
+  const optimizedResumeDraft = buildFactualDraft({
+    analysis,
+    sectionSuggestions,
+    jobTitle,
+  });
+
   return {
     jobTitle: jobTitle || 'Target Position',
     matchScore,
+    originalAtsScore,
+    estimatedOptimizedAtsScore,
     scoreBreakdown: {
       skillMatch,
       keywordMatch,
@@ -328,6 +402,13 @@ function generateHeuristicOptimization({ resumeText = '', analysis = {}, jobTitl
       resumeQuality
     },
     potentialMatchScore,
+    keywordsAdded: foundKeywords,
+    skillsImproved: [...strongMatch, ...partialMatch],
+    sectionsModified: sectionSuggestions.map((s) => s.section),
+    irrelevantContent,
+    recommendedSummary: summarySuggested,
+    recommendedProjectDescriptions: [projectsSuggested],
+    optimizedResumeDraft,
     jobRequirements: {
       requiredSkills: targetJobSkillsArray.slice(0, 5),
       preferredSkills: partialMatch.length > 0 ? partialMatch : ['Cloud Technologies', 'Automated Testing'],
@@ -351,11 +432,6 @@ function generateHeuristicOptimization({ resumeText = '', analysis = {}, jobTitl
     },
     weaknesses,
     recommendations,
-    sectionSuggestions: [
-      { section: 'Summary', current: summaryCurrent, suggested: summarySuggested },
-      { section: 'Skills', current: skillsCurrent, suggested: skillsSuggested },
-      { section: 'Experience', current: experienceCurrent, suggested: experienceSuggested },
-      { section: 'Projects', current: projectsCurrent, suggested: projectsSuggested }
-    ]
+    sectionSuggestions,
   };
 }

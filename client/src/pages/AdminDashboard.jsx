@@ -1,262 +1,470 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import JobCard from '../components/JobCard'
-import { fetchJobs } from '../services/api'
+import ApplicationTracker from '../components/ApplicationTracker'
+import { searchJobsPortalApi, fetchProviderStatusApi } from '../services/api'
+
+const INDIA_LOCATION_PRESETS = [
+  'India',
+  'Bengaluru',
+  'Hyderabad',
+  'Pune',
+  'Chennai',
+  'Mumbai',
+  'Delhi NCR',
+  'Remote',
+  'International',
+]
 
 function AdminDashboard() {
-  const [skills, setSkills] = useState([])
-  const [inputValue, setInputValue] = useState('')
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Load resume context if available
+  let storedData = null
+  try {
+    const raw = localStorage.getItem('resume_analysis_data')
+    if (raw) storedData = JSON.parse(raw)
+  } catch {
+    storedData = null
+  }
+  const resumeId = storedData?.resumeId || null
+
+  const [portalTab, setPortalTab] = useState('discover')
+  const [query, setQuery] = useState(location.state?.presetQuery || '')
+  const [locFilter, setLocFilter] = useState('India')
+  const [workMode, setWorkMode] = useState('All')
+  const [experienceLevel, setExperienceLevel] = useState('All')
+  const [employmentType, setEmploymentType] = useState('All')
+  const [salaryMin, setSalaryMin] = useState('')
+  const [skillsInput, setSkillsInput] = useState('')
+  const [companyFilter, setCompanyFilter] = useState('')
+  const [datePosted, setDatePosted] = useState('all')
+  const [sourceFilter, setSourceFilter] = useState('All')
+  const [sortBy, setSortBy] = useState('relevance')
+  const [matchToResume, setMatchToResume] = useState(Boolean(resumeId))
+
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 1 })
   const [jobs, setJobs] = useState([])
+  const [marketTrends, setMarketTrends] = useState(null)
+  const [providerReports, setProviderReports] = useState([])
+  const [providerConfig, setProviderConfig] = useState(null)
   const [loading, setLoading] = useState(false)
-  const [searched, setSearched] = useState(false)
   const [error, setError] = useState('')
 
-  // Preset skill groups for quick search
-  const presets = [
-    { label: '🌐 Frontend', skills: ['React', 'JavaScript', 'CSS', 'TypeScript', 'HTML'] },
-    { label: '⚙️ Backend', skills: ['Node.js', 'Python', 'Java', 'SQL', 'Express'] },
-    { label: '🧠 Data Science', skills: ['Python', 'Machine Learning', 'TensorFlow', 'Pandas', 'SQL'] },
-    { label: '☁️ DevOps', skills: ['Docker', 'Kubernetes', 'AWS', 'Terraform', 'CI/CD'] },
-    { label: '📱 Mobile', skills: ['React Native', 'Flutter', 'Swift', 'Kotlin', 'iOS'] },
-    { label: '🔒 Security', skills: ['Cybersecurity', 'Penetration Testing', 'SIEM', 'Firewall', 'Encryption'] },
-  ]
+  useEffect(() => {
+    loadProviderStatus()
+    runSearch(1)
+  }, [])
 
-  const addSkill = (skill) => {
-    const trimmed = skill.trim()
-    if (trimmed && !skills.includes(trimmed)) {
-      setSkills([...skills, trimmed])
+  useEffect(() => {
+    if (location.state?.presetQuery) {
+      setQuery(location.state.presetQuery)
+      runSearch(1, { q: location.state.presetQuery })
     }
-    setInputValue('')
-  }
+  }, [location.state?.presetQuery])
 
-  const removeSkill = (skillToRemove) => {
-    setSkills(skills.filter(s => s !== skillToRemove))
-  }
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && inputValue.trim()) {
-      e.preventDefault()
-      addSkill(inputValue)
-    } else if (e.key === 'Backspace' && !inputValue && skills.length > 0) {
-      setSkills(skills.slice(0, -1))
+  const loadProviderStatus = async () => {
+    try {
+      const res = await fetchProviderStatusApi()
+      if (res?.success) setProviderConfig(res.providers)
+    } catch {
+      // ignore
     }
   }
 
-  const applyPreset = (preset) => {
-    setSkills(preset.skills)
-  }
-
-  const handleSearch = async () => {
-    if (skills.length === 0) {
-      setError('Please add at least one skill to search for jobs.')
-      return
-    }
+  const runSearch = async (targetPage = 1, overrides = {}) => {
     setLoading(true)
     setError('')
-    setSearched(true)
     try {
-      const response = await fetchJobs(skills)
-      const jobList = response.jobs || response.data || response || []
-      setJobs(Array.isArray(jobList) ? jobList : [])
+      const res = await searchJobsPortalApi({
+        q: overrides.q !== undefined ? overrides.q : query,
+        location: overrides.location !== undefined ? overrides.location : locFilter,
+        workMode,
+        experienceLevel,
+        employmentType,
+        salaryMin: Number(salaryMin) || 0,
+        skills: skillsInput,
+        company: companyFilter,
+        datePosted,
+        source: sourceFilter,
+        sortBy,
+        page: targetPage,
+        limit: 9,
+        resumeId: resumeId || '',
+        matchToResume: matchToResume ? 'true' : 'false',
+      })
+
+      if (res?.success) {
+        setJobs(res.jobs || [])
+        setPagination(res.pagination || { page: targetPage, total: 0, totalPages: 1 })
+        setMarketTrends(res.marketTrends || null)
+        setProviderReports(res.providerReports || [])
+        if (res.providerConfig) setProviderConfig(res.providerConfig)
+        setPage(targetPage)
+      }
     } catch (err) {
-      console.error('Job search failed:', err)
-      setError('Failed to search for jobs. Make sure the backend is running.')
-      setJobs([])
+      console.error('Job portal search failed:', err)
+      setError(err.response?.data?.error || err.message || 'Failed to fetch live job listings.')
     } finally {
       setLoading(false)
     }
   }
 
+  const handleSubmit = (e) => {
+    e.preventDefault()
+    runSearch(1)
+  }
+
+  const handleOptimizeFromSaved = (job) => {
+    navigate('/optimize', {
+      state: {
+        targetJob: {
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          description: job.description || `Position: ${job.title} at ${job.company}`,
+        },
+      },
+    })
+  }
+
+  const pendingProviders = providerConfig
+    ? Object.entries(providerConfig).filter(([, v]) => v.status === 'pending_configuration')
+    : []
+
   return (
     <div className="min-h-screen pb-16">
-      {/* Hero Header */}
+      {/* Header */}
       <div className="relative overflow-hidden">
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute top-0 left-1/4 w-96 h-96 bg-violet-500/8 rounded-full blur-3xl" />
-          <div className="absolute top-0 right-1/4 w-80 h-80 bg-primary-500/5 rounded-full blur-3xl" />
-        </div>
-
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-8">
-          {/* Breadcrumb */}
-          <div className="flex items-center gap-2 text-sm text-gray-500 mb-6 animate-fade-in">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-6">
+          <div className="flex items-center gap-2 text-sm text-gray-500 mb-6">
             <Link to="/" className="hover:text-gray-300 transition-colors">Home</Link>
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
-            </svg>
-            <span className="text-gray-400">Job Search</span>
+            <span>/</span>
+            <Link to="/dashboard" className="hover:text-gray-300 transition-colors">Dashboard</Link>
+            <span>/</span>
+            <span className="text-gray-300">Live Job Portal</span>
           </div>
 
-          <div className="animate-fade-in-up">
-            <h1 className="text-3xl sm:text-4xl font-bold text-white mb-2">
-              Find Jobs by <span className="gradient-text">Skills</span>
-            </h1>
-            <p className="text-gray-400 max-w-2xl text-sm sm:text-base">
-              Enter your skills and discover matching job opportunities across top platforms. Apply directly with one click.
-            </p>
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-500/10 border border-primary-500/20 text-primary-300 text-xs font-semibold mb-3">
+                Multi-Provider Live Job Discovery &amp; Compatibility Matching
+              </span>
+              <h1 className="text-3xl sm:text-4xl font-bold text-white">
+                AI <span className="gradient-text">Job Discovery Portal</span>
+              </h1>
+              <p className="text-gray-400 text-sm mt-1 max-w-2xl">
+                Search live tech &amp; remote roles, score compatibility against your uploaded resume, save listings, and track applications.
+              </p>
+            </div>
+
+            {/* Portal Sub-tabs */}
+            <div className="flex gap-1.5 p-1.5 rounded-xl bg-white/[0.04] border border-white/10 self-start lg:self-auto">
+              <button
+                type="button"
+                onClick={() => setPortalTab('discover')}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  portalTab === 'discover' ? 'bg-primary-500 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Discover Jobs
+              </button>
+              <button
+                type="button"
+                onClick={() => setPortalTab('tracker')}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+                  portalTab === 'tracker' ? 'bg-primary-500 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                Saved &amp; Application Tracker
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        {/* Search Section */}
-        <div className="glass rounded-2xl p-6 sm:p-8 mb-8 animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
-          <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-            <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-            </svg>
-            Search by Skills
-          </h3>
-
-          {/* Skill Tags Input */}
-          <div className="flex flex-wrap gap-2 p-3 rounded-xl bg-white/[0.03] border border-white/10 focus-within:border-primary-500/40 transition-colors duration-300 mb-4">
-            {skills.map((skill, index) => (
-              <span
-                key={index}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-500/15 text-primary-300 text-sm font-medium border border-primary-500/25 animate-scale-in"
-              >
-                {skill}
-                <button
-                  onClick={() => removeSkill(skill)}
-                  className="hover:text-red-400 transition-colors duration-200"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </span>
-            ))}
-            <input
-              type="text"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={skills.length === 0 ? 'Type a skill and press Enter...' : 'Add another skill...'}
-              className="flex-1 min-w-[150px] bg-transparent text-white text-sm outline-none placeholder-gray-500 py-1.5"
-            />
-          </div>
-
-          {/* Quick Presets */}
-          <div className="mb-5">
-            <p className="text-xs text-gray-500 uppercase tracking-wider mb-2">Quick Presets</p>
-            <div className="flex flex-wrap gap-2">
-              {presets.map((preset, index) => (
-                <button
-                  key={index}
-                  onClick={() => applyPreset(preset)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/5 text-gray-300 border border-white/10 hover:bg-white/10 hover:border-white/20 hover:text-white hover:scale-105 transition-all duration-300"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Search Button */}
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleSearch}
-              disabled={loading || skills.length === 0}
-              className="btn-primary flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
-            >
-              {loading ? (
-                <>
-                  <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  Searching...
-                </>
-              ) : (
-                <>
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
-                  </svg>
-                  Search Jobs
-                </>
-              )}
-            </button>
-            {skills.length > 0 && (
-              <button
-                onClick={() => { setSkills([]); setJobs([]); setSearched(false); setError('') }}
-                className="px-4 py-3 rounded-xl text-sm font-medium text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 transition-all duration-300"
-              >
-                Clear All
-              </button>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
+        {portalTab === 'tracker' ? (
+          <ApplicationTracker resumeId={resumeId} onOptimizeJob={handleOptimizeFromSaved} />
+        ) : (
+          <>
+            {/* Provider Configuration Status Banner */}
+            {pendingProviders.length > 0 && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold">Live Public Providers Active (Remotive, Arbeitnow).</span>{' '}
+                  Optional India/International aggregators pending API key configuration:{' '}
+                  {pendingProviders.map(([name, info]) => `${name.toUpperCase()} (${info.requiredEnvVars.join(', ')})`).join(' • ')}
+                </div>
+                <span className="text-[11px] text-amber-300/80 whitespace-nowrap">Configure in server/.env</span>
+              </div>
             )}
-          </div>
 
-          {/* Error */}
-          {error && (
-            <div className="mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/20 animate-fade-in-up">
-              <div className="flex items-center gap-2">
-                <svg className="w-5 h-5 text-red-400 flex-shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-                </svg>
-                <p className="text-red-400 text-sm font-medium">{error}</p>
+            {/* Search & Advanced Filters Form */}
+            <form onSubmit={handleSubmit} className="glass rounded-2xl p-6 space-y-5">
+              {/* Top Search Row */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Job role, title, or keywords (e.g., AI Engineer, React, Backend)..."
+                  className="md:col-span-5 px-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm text-white outline-none focus:border-primary-500/50"
+                />
+                <input
+                  type="text"
+                  value={locFilter}
+                  onChange={(e) => setLocFilter(e.target.value)}
+                  placeholder="Location (Bengaluru, India, Remote, International)..."
+                  className="md:col-span-3 px-4 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm text-white outline-none focus:border-primary-500/50"
+                />
+                <input
+                  type="text"
+                  value={skillsInput}
+                  onChange={(e) => setSkillsInput(e.target.value)}
+                  placeholder="Skills (comma-separated: Python, React)"
+                  className="md:col-span-2 px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 text-sm text-white outline-none focus:border-primary-500/50"
+                />
+                <button type="submit" disabled={loading} className="md:col-span-2 btn-primary py-2.5 text-sm font-semibold">
+                  {loading ? 'Searching...' : 'Search Jobs'}
+                </button>
               </div>
-            </div>
-          )}
-        </div>
 
-        {/* Results Section */}
-        {searched && (
-          <div className="animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl sm:text-2xl font-bold text-white flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-primary-500/20 to-blue-500/20 flex items-center justify-center">
-                  <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
-                  </svg>
-                </div>
-                Job Results
-              </h2>
-              {!loading && jobs.length > 0 && (
-                <span className="text-sm text-gray-400">
-                  {jobs.length} job{jobs.length !== 1 ? 's' : ''} found
-                </span>
-              )}
-            </div>
-
-            {loading ? (
-              <div className="flex items-center justify-center py-20">
-                <div className="flex flex-col items-center gap-4">
-                  <svg className="w-10 h-10 animate-spin text-primary-500" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                  </svg>
-                  <p className="text-gray-400 text-sm">Searching for matching jobs...</p>
-                </div>
-              </div>
-            ) : jobs.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 stagger-children">
-                {jobs.map((job, index) => (
-                  <JobCard key={index} job={job} />
+              {/* Location Quick Chips (India Hubs + Remote + International) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-gray-500 uppercase tracking-wider mr-1">Locations:</span>
+                {INDIA_LOCATION_PRESETS.map((loc) => (
+                  <button
+                    type="button"
+                    key={loc}
+                    onClick={() => {
+                      setLocFilter(loc)
+                      runSearch(1, { location: loc })
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all ${
+                      locFilter.toLowerCase() === loc.toLowerCase()
+                        ? 'bg-primary-500 text-white'
+                        : 'bg-white/5 text-gray-300 hover:bg-white/10'
+                    }`}
+                  >
+                    {loc}
+                  </button>
                 ))}
               </div>
-            ) : (
-              <div className="glass rounded-2xl p-10 text-center">
-                <svg className="w-12 h-12 text-gray-600 mx-auto mb-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
-                </svg>
-                <p className="text-gray-500 text-sm">No matching jobs found. Try different skills or broader search terms.</p>
+
+              {/* Secondary Filters Row */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3 pt-2 border-t border-white/10">
+                <select
+                  value={workMode}
+                  onChange={(e) => setWorkMode(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                >
+                  <option value="All">Work Mode: All</option>
+                  <option value="Remote">Remote</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="On-site">On-site</option>
+                </select>
+
+                <select
+                  value={experienceLevel}
+                  onChange={(e) => setExperienceLevel(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                >
+                  <option value="All">Experience: All</option>
+                  <option value="Fresher / Entry">Fresher / Entry</option>
+                  <option value="Mid-Level">Mid-Level</option>
+                  <option value="Senior">Senior</option>
+                </select>
+
+                <select
+                  value={employmentType}
+                  onChange={(e) => setEmploymentType(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                >
+                  <option value="All">Type: All</option>
+                  <option value="Full-time">Full-time</option>
+                  <option value="Internship">Internship</option>
+                  <option value="Part-time">Part-time</option>
+                  <option value="Contract">Contract</option>
+                </select>
+
+                <input
+                  type="number"
+                  value={salaryMin}
+                  onChange={(e) => setSalaryMin(e.target.value)}
+                  placeholder="Min Salary"
+                  className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-white outline-none"
+                />
+
+                <input
+                  type="text"
+                  value={companyFilter}
+                  onChange={(e) => setCompanyFilter(e.target.value)}
+                  placeholder="Company..."
+                  className="px-3 py-2 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-white outline-none"
+                />
+
+                <select
+                  value={datePosted}
+                  onChange={(e) => setDatePosted(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                >
+                  <option value="all">Date: Any Time</option>
+                  <option value="24h">Last 24 hours</option>
+                  <option value="7d">Last 7 days</option>
+                  <option value="14d">Last 14 days</option>
+                  <option value="30d">Last 30 days</option>
+                </select>
+
+                <select
+                  value={sourceFilter}
+                  onChange={(e) => setSourceFilter(e.target.value)}
+                  className="px-3 py-2 rounded-xl bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                >
+                  <option value="All">Source: All</option>
+                  <option value="Remotive">Remotive</option>
+                  <option value="Arbeitnow">Arbeitnow</option>
+                  <option value="Adzuna">Adzuna</option>
+                  <option value="Jooble">Jooble</option>
+                  <option value="JSearch">JSearch</option>
+                </select>
+              </div>
+
+              {/* Sort & Resume Match Toggle */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-white/10">
+                <label className="inline-flex items-center gap-2.5 cursor-pointer text-xs text-gray-200 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={matchToResume}
+                    disabled={!resumeId}
+                    onChange={(e) => setMatchToResume(e.target.checked)}
+                    className="h-4 w-4 rounded border-white/30 bg-surface-300 text-primary-500"
+                  />
+                  <span>
+                    Show jobs matching my resume
+                    {!resumeId && <span className="text-gray-500 ml-1">(upload a resume first)</span>}
+                  </span>
+                </label>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-gray-400">Sort by:</span>
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="px-3 py-1.5 rounded-lg bg-surface-200 border border-white/10 text-xs text-white outline-none"
+                  >
+                    <option value="relevance">Relevance</option>
+                    {resumeId && <option value="compatibility">Highest Resume Match</option>}
+                    <option value="newest">Newest</option>
+                    <option value="salary">Salary (Disclosed)</option>
+                  </select>
+                </div>
+              </div>
+            </form>
+
+            {/* Market Snapshot Strip */}
+            {marketTrends && (marketTrends.trendingSkills?.length > 0 || marketTrends.inDemandRoles?.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="glass rounded-2xl p-5">
+                  <h3 className="text-sm font-bold text-white mb-2">Trending Skills in Retrieved Listings</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(marketTrends.trendingSkills || []).slice(0, 10).map((t) => (
+                      <button
+                        type="button"
+                        key={t.skill}
+                        onClick={() => {
+                          setSkillsInput(t.skill)
+                          runSearch(1)
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/25 text-cyan-300 text-xs hover:bg-cyan-500/25"
+                      >
+                        {t.skill} ({t.count})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="glass rounded-2xl p-5">
+                  <h3 className="text-sm font-bold text-white mb-2">Active Feed Summary</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {providerReports.map((pr) => (
+                      <span
+                        key={pr.provider}
+                        className={`px-2.5 py-1 rounded-lg text-xs border ${
+                          pr.status === 'active'
+                            ? 'bg-emerald-500/15 border-emerald-500/25 text-emerald-300'
+                            : 'bg-white/5 border-white/10 text-gray-400'
+                        }`}
+                      >
+                        {pr.provider}: {pr.status === 'active' ? `${pr.count} jobs` : pr.status.replace('_', ' ')}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
-          </div>
-        )}
 
-        {/* Empty State when not searched yet */}
-        {!searched && (
-          <div className="glass rounded-2xl p-12 text-center animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
-            <div className="w-16 h-16 mx-auto mb-5 rounded-2xl bg-gradient-to-br from-violet-500/20 to-primary-500/20 flex items-center justify-center">
-              <svg className="w-8 h-8 text-violet-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0M12 12.75h.008v.008H12v-.008z" />
-              </svg>
+            {error && (
+              <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/25 text-sm text-red-300">
+                {error}
+              </div>
+            )}
+
+            {/* Results Grid */}
+            <div>
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-xl font-bold text-white">
+                  Live Job Results ({pagination.total})
+                </h2>
+                <span className="text-xs text-gray-400">
+                  Page {pagination.page} of {pagination.totalPages}
+                </span>
+              </div>
+
+              {loading ? (
+                <div className="glass rounded-2xl p-12 text-center text-sm text-gray-300">
+                  Fetching live job listings &amp; computing compatibility scores...
+                </div>
+              ) : jobs.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {jobs.map((job) => (
+                    <JobCard key={job.id} job={job} resumeId={resumeId} />
+                  ))}
+                </div>
+              ) : (
+                <div className="glass rounded-2xl p-10 text-center text-sm text-gray-400">
+                  No jobs matched your exact filter combination. Try broadening location or clearing salary/company filters.
+                </div>
+              )}
+
+              {/* Pagination */}
+              {pagination.totalPages > 1 && (
+                <div className="flex items-center justify-center gap-3 mt-8">
+                  <button
+                    type="button"
+                    disabled={page <= 1 || loading}
+                    onClick={() => runSearch(page - 1)}
+                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    ← Previous
+                  </button>
+                  <span className="text-xs text-gray-400">
+                    Page {page} of {pagination.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= pagination.totalPages || loading}
+                    onClick={() => runSearch(page + 1)}
+                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-semibold text-white disabled:opacity-40"
+                  >
+                    Next →
+                  </button>
+                </div>
+              )}
             </div>
-            <h3 className="text-xl font-bold text-white mb-2">Start Your Job Search</h3>
-            <p className="text-gray-400 text-sm max-w-md mx-auto">
-              Add your skills above or select a preset to find matching job opportunities across LinkedIn, Indeed, and Google Jobs.
-            </p>
-          </div>
+          </>
         )}
       </div>
     </div>
